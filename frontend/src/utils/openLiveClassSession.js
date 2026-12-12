@@ -32,7 +32,7 @@ export function openLiveClassSession({
     meetingNumber: sdkMeetingNumber,
     password: sdkPassword,
     httpsFallback: joinUrl,
-    openHttpsFallback: false
+    openHttpsFallback: !host
   };
 
   // Trainers: Zoom Workspace first (remote control, full host features).
@@ -43,31 +43,24 @@ export function openLiveClassSession({
     return { mode: 'workspace' };
   }
 
-  // Students: Workspace if installed, otherwise same-tab embedded or web join.
-  if (!host && joinUrl) {
-    openZoomWorkspace(joinUrl, workspaceOpts);
-
-    const openEmbeddedSameTab = () => {
-      if (!embedded || !meetingId) return false;
-      if (joinPayload) stashLiveJoinPayload(meetingId, joinPayload);
-      window.location.assign(`/live/${encodeURIComponent(meetingId)}`);
-      return true;
-    };
-
-    window.setTimeout(() => {
-      if (document.visibilityState !== 'visible') return;
-      if (openEmbeddedSameTab()) return;
-      window.location.assign(joinUrl);
-    }, WORKSPACE_TRY_MS);
-
-    return { mode: embedded && meetingId ? 'workspace-or-embedded' : 'workspace-or-web' };
-  }
-
+  // Students: embedded LMS Zoom classroom when available (avoids protocol-dialog stalls).
   if (embedded && meetingId) {
     if (joinPayload) stashLiveJoinPayload(meetingId, joinPayload);
     const qs = host ? '?host=1' : '';
     window.location.assign(`/live/${encodeURIComponent(meetingId)}${qs}`);
     return { mode: 'embedded' };
+  }
+
+  // Fallback when embedded SDK is disabled/unavailable: try Zoom app, then web join URL.
+  if (!host && joinUrl) {
+    openZoomWorkspace(joinUrl, { ...workspaceOpts, openHttpsFallback: false });
+
+    window.setTimeout(() => {
+      if (document.visibilityState !== 'visible') return;
+      window.location.assign(joinUrl);
+    }, WORKSPACE_TRY_MS);
+
+    return { mode: 'workspace-or-web' };
   }
 
   if (joinUrl) {

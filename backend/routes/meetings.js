@@ -473,11 +473,11 @@ async function buildZoomSdkPayload(doc, user, { wantHost = false } = {}) {
       try {
         const conf = await resolveConferenceForTeacher(doc.teacherId || user.id);
         if (!conf.zoomUserId) {
-          return res.status(400).json({
-            success: false,
-            message: 'No Zoom user configured for this trainer. Set Zoom ID in Admin → Teachers.',
-            code: 'ZOOM_USER_REQUIRED'
-          });
+          return {
+            sdk: null,
+            sdkError: 'No Zoom user configured for this trainer. Set Zoom ID in Admin → Teachers.',
+            embedded: false
+          };
         }
         zak = await zoomService.getZakToken(conf.zoomUserId);
       } catch (zakErr) {

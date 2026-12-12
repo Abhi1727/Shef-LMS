@@ -1,24 +1,72 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import ReactDOM, { createPortal } from 'react-dom';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { getApiBaseUrl } from '../utils/apiBase';
 import { consumeLiveJoinPayload } from '../utils/liveClassSessionCache';
 import { openZoomWorkspace } from '../utils/openZoomWorkspace';
-import '@zoom/meetingsdk/dist/css/bootstrap.css';
-import '@zoom/meetingsdk/dist/css/react-select.css';
 import './ZoomLiveClassroom.css';
+
+const ZOOM_SDK_VERSION = '6.10.5';
+const ZOOM_SDK_CDN_BASE = `https://source.zoom.us/${ZOOM_SDK_VERSION}`;
+let zoomMtgLoaderPromise = null;
+
+function getLoadedZoomMtg() {
+  if (typeof window === 'undefined') return null;
+  return window.ZoomMtg || window['@zoom/meetingsdk']?.ZoomMtg || null;
+}
+
+function loadZoomMtg() {
+  if (typeof window === 'undefined') return Promise.resolve(null);
+  const existing = getLoadedZoomMtg();
+  if (existing) return Promise.resolve(existing);
+  if (zoomMtgLoaderPromise) return zoomMtgLoaderPromise;
+
+  // Expose React globals expected by Zoom Meeting SDK UMD bundle and point UI static assets to CDN.
+  if (!window.React) window.React = React;
+  if (!window.ReactDOM) window.ReactDOM = ReactDOM;
+  if (!window.__ZOOM_MEETINGSDK_UI_STATIC_BASE__) {
+    window.__ZOOM_MEETINGSDK_UI_STATIC_BASE__ = `${ZOOM_SDK_CDN_BASE}/ui/`;
+  }
+
+  zoomMtgLoaderPromise = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = `${ZOOM_SDK_CDN_BASE}/zoom-meeting-${ZOOM_SDK_VERSION}.min.js`;
+    script.async = true;
+    script.crossOrigin = 'anonymous';
+    script.onload = () => {
+      const sdk = getLoadedZoomMtg();
+      if (sdk) {
+        resolve(sdk);
+      } else {
+        zoomMtgLoaderPromise = null;
+        reject(new Error('Zoom Meeting SDK loaded without ZoomMtg global'));
+      }
+    };
+    script.onerror = () => {
+      zoomMtgLoaderPromise = null;
+      script.remove();
+      reject(new Error('Failed to load Zoom Meeting SDK script. Please check your connection or use Open in Zoom app.'));
+    };
+    document.head.appendChild(script);
+  });
+
+  return zoomMtgLoaderPromise;
+}
 
 function formatZoomError(err) {
   if (!err) return 'Couldn’t connect to the classroom';
   if (typeof err === 'string') return err;
   const code = err.errorCode ?? err.code;
   const raw = String(err.reason || err.errorMessage || err.message || '');
-  // Common Meeting SDK / Zoom client codes for host not present / meeting ended
+  // Common Meeting SDK / Zoom client codes for host not present / meeting ended / SDK auth
   if (code === 3000 || /meeting.*not.*start|not started|waiting for host/i.test(raw)) {
     return 'Your trainer is not in the classroom yet. Wait a moment, then tap Try again.';
   }
   if (code === 3001 || /meeting.*not.*exist|has ended|meeting is over/i.test(raw)) {
     return 'This Zoom room was closed. Ask your trainer to open the class again from LMS.';
+  }
+  if (code === 10000 || /sdk.*version.*not.*support|upgrade/i.test(raw)) {
+    return 'Classroom player needs a page refresh (Ctrl+Shift+R) to load the latest Zoom update, or use Open in Zoom app.';
   }
   if (err.reason) return String(err.reason);
   if (err.errorMessage) return String(err.errorMessage);
@@ -54,7 +102,8 @@ function ensureZoomDomRoots() {
 
 async function leaveEmbeddedZoom() {
   try {
-    const { ZoomMtg } = await import('@zoom/meetingsdk');
+    const ZoomMtg = getLoadedZoomMtg();
+    if (!ZoomMtg) return;
     await new Promise((resolve) => {
       try {
         // leaveMeeting may navigate to leaveUrl — callers must open Zoom app BEFORE this.
@@ -225,10 +274,11 @@ export default function ZoomLiveClassroom({ user }) {
 
         ensureZoomDomRoots();
 
-        const { ZoomMtg } = await import('@zoom/meetingsdk');
+        const ZoomMtg = await loadZoomMtg();
         if (cancelled || bootGen !== bootGenRef.current) return;
+        if (!ZoomMtg) throw new Error('Failed to load Zoom Meeting SDK');
 
-        ZoomMtg.setZoomJSLib('https://source.zoom.us/3.13.2/lib', '/av');
+        ZoomMtg.setZoomJSLib(`${ZOOM_SDK_CDN_BASE}/lib`, '/av');
         ZoomMtg.preLoadWasm();
         ZoomMtg.prepareWebSDK();
 
@@ -253,7 +303,6 @@ export default function ZoomLiveClassroom({ user }) {
         if (cancelled || bootGen !== bootGenRef.current) return;
 
         const joinPayload = {
-          sdkKey: data.sdk.sdkKey,
           signature: data.sdk.signature,
           meetingNumber: String(data.sdk.meetingNumber || '').replace(/\s/g, ''),
           passWord: data.sdk.password || '',

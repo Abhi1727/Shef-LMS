@@ -39,9 +39,11 @@ export default function StudentLiveClassLobby({ compact = false }) {
     return () => clearInterval(t);
   }, []);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
+  const load = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const token = localStorage.getItem('token');
       const apiUrl = getApiBaseUrl();
@@ -55,16 +57,29 @@ export default function StudentLiveClassLobby({ compact = false }) {
       );
       setMeetings(list);
     } catch (err) {
-      setError(err.message || 'Failed to load');
-      setMeetings([]);
+      if (!silent) {
+        setError(err.message || 'Failed to load');
+        setMeetings([]);
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    const hasPendingStart = meetings.some((m) => m.status === 'scheduled');
+    if (!hasPendingStart) return undefined;
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        load({ silent: true });
+      }
+    }, 20000);
+    return () => clearInterval(timer);
+  }, [meetings, load]);
 
   const visible = meetings
     .filter((m) => sessionPhase(m, now).phase !== 'ended')

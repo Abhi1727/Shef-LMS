@@ -68,7 +68,7 @@ export function getLiveClassSessionPhase(meeting, now = Date.now(), options = {}
     now >= start - STUDENT_JOIN_LEAD_MINUTES * 60 * 1000 && now <= end + STUDENT_JOIN_GRACE_MINUTES * 60 * 1000;
   const canJoin = meeting?.status === 'live' || studentWindowOpen;
 
-  if (now > end + STUDENT_JOIN_GRACE_MINUTES * 1000) {
+  if (now > end + STUDENT_JOIN_GRACE_MINUTES * 60 * 1000) {
     return { phase: 'ended', minsUntil, canJoin: false, canStart: false };
   }
 

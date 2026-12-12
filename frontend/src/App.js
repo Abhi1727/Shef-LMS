@@ -140,19 +140,23 @@ const setupTokenMonitoring = () => {
       const originalFetch = window.fetch.bind(window);
       window.fetch = async (...args) => {
         const res = await originalFetch(...args);
+        const reqUrl = typeof args[0] === 'string' ? args[0] : args[0]?.url || '';
         if (
           (res.status === 401 || res.status === 403) &&
-          !window.__ssAutoLogoutInProgress
+          !window.__ssAutoLogoutInProgress &&
+          !/\/api\/auth\/(login|forgot-password|reset-password|register)/i.test(reqUrl)
         ) {
           try {
             const data = await res.clone().json();
+            const msg = String(data?.message || '');
             const revoked =
               data?.code === 'SESSION_REVOKED' ||
               data?.code === 'ACCOUNT_INACTIVE' ||
-              /session revoked/i.test(String(data?.message || '')) ||
-              /account is deactivated/i.test(String(data?.message || ''));
+              /session revoked/i.test(msg) ||
+              /account is deactivated/i.test(msg) ||
+              (res.status === 401 && /token is not valid|no token/i.test(msg));
             if (revoked) {
-              handleAutoLogout(data?.message || 'Session revoked');
+              handleAutoLogout(data?.message || 'Session expired. Please sign in again.');
             }
           } catch (_) {
             /* ignore non-JSON 401 bodies */

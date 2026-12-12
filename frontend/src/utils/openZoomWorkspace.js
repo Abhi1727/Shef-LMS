@@ -84,18 +84,19 @@ export function openZoomWorkspace(joinOrStartUrl, options = {}) {
     a.remove();
   }
 
-  // Fallback: if app isn't installed, also offer https join after a beat
+  // Fallback: if app isn't installed (tab stays visible), also offer https join after a beat
   const httpsFallback =
     options.httpsFallback ||
     (String(joinOrStartUrl || '').startsWith('http') ? joinOrStartUrl : '');
   if (httpsFallback && options.openHttpsFallback !== false) {
     window.setTimeout(() => {
+      if (document.visibilityState !== 'visible') return;
       try {
         window.open(httpsFallback, '_blank', 'noopener,noreferrer');
       } catch (_) {
         /* ignore */
       }
-    }, 1200);
+    }, 1500);
   }
 
   return { opened: true, mode: 'deep-link', url: deepOrHttps };
