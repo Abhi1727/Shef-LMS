@@ -253,6 +253,28 @@ export default function ZoomLiveClassroom({ user }) {
         }
 
         if (!data.embedded || !data.sdk?.signature) {
+          if (appUrl) {
+            setStatus(
+              data.markedPresent
+                ? 'Attendance recorded. Opening Zoom…'
+                : 'Opening Zoom…'
+            );
+            openZoomWorkspace(appUrl, {
+              userName: user?.name || '',
+              meetingNumber: sdkMetaRef.current.meetingNumber,
+              password: sdkMetaRef.current.password,
+              httpsFallback: appUrl,
+              openHttpsFallback: false
+            });
+            window.setTimeout(() => {
+              if (cancelled || bootGen !== bootGenRef.current) return;
+              if (document.visibilityState === 'visible') {
+                document.body.classList.remove('zoom-client-active');
+                window.location.assign(appUrl);
+              }
+            }, 1200);
+            return;
+          }
           setError(data.sdkError || data.message || 'Embedded Zoom is not available for this class yet.');
           setPhase('error');
           setStatus('');

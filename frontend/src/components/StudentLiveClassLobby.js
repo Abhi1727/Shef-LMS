@@ -31,6 +31,7 @@ export default function StudentLiveClassLobby({ compact = false }) {
   const [error, setError] = useState('');
   const [joinNote, setJoinNote] = useState('');
   const [joiningId, setJoiningId] = useState('');
+  const [embeddedZoomEnabled, setEmbeddedZoomEnabled] = useState(false);
   const [now, setNow] = useState(Date.now());
   const tz = useViewerTimeZone();
 
@@ -47,15 +48,24 @@ export default function StudentLiveClassLobby({ compact = false }) {
     try {
       const token = localStorage.getItem('token');
       const apiUrl = getApiBaseUrl();
-      const res = await fetch(`${apiUrl}/api/meetings`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const [res, statusRes] = await Promise.all([
+        fetch(`${apiUrl}/api/meetings`, {
+          headers: { Authorization: `Bearer ${token}` }
+        }),
+        fetch(`${apiUrl}/api/meetings/status`, {
+          headers: { Authorization: `Bearer ${token}` }
+        }).catch(() => null)
+      ]);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.message || 'Failed to load live classes');
       const list = (data.meetings || []).filter(
         (m) => m.status !== 'cancelled' && m.status !== 'completed' && (m.hasJoinLink || m.hasMeetLink || m.meetLink || m.zoomLink)
       );
       setMeetings(list);
+      if (statusRes?.ok) {
+        const statusData = await statusRes.json().catch(() => ({}));
+        setEmbeddedZoomEnabled(Boolean(statusData?.zoom?.embedded));
+      }
     } catch (err) {
       if (!silent) {
         setError(err.message || 'Failed to load');
@@ -138,16 +148,24 @@ export default function StudentLiveClassLobby({ compact = false }) {
         data.message
           ? data.message
           : data.markedPresent
-          ? opened.mode === 'workspace' || opened.mode === 'workspace-or-embedded' || opened.mode === 'workspace-or-web'
-            ? 'You’re marked present. Opening Zoom Workspace (or classroom in this tab)…'
-            : opened.mode === 'embedded'
-              ? 'You’re marked present. Opening Sky States Classroom…'
-              : `You’re marked present. Opening ${livePlatformLabel({ conferenceProvider: platform })}…`
-          : opened.mode === 'workspace' || opened.mode === 'workspace-or-embedded' || opened.mode === 'workspace-or-web'
-            ? 'Opening Zoom Workspace (or classroom in this tab)…'
-            : opened.mode === 'embedded'
-              ? 'Opening Sky States Classroom…'
-              : `Opening ${livePlatformLabel({ conferenceProvider: platform })}…`
+          ? opened.mode === 'workspace'
+            ? 'You’re marked present. Opening Zoom Workspace…'
+            : opened.mode === 'workspace-or-web'
+              ? 'You’re marked present. Opening Zoom…'
+              : opened.mode === 'workspace-or-embedded'
+                ? 'You’re marked present. Opening Zoom Workspace (or classroom in this tab)…'
+                : opened.mode === 'embedded'
+                  ? 'You’re marked present. Opening Sky States Classroom…'
+                  : `You’re marked present. Opening ${livePlatformLabel({ conferenceProvider: platform })}…`
+          : opened.mode === 'workspace'
+            ? 'Opening Zoom Workspace…'
+            : opened.mode === 'workspace-or-web'
+              ? 'Opening Zoom…'
+              : opened.mode === 'workspace-or-embedded'
+                ? 'Opening Zoom Workspace (or classroom in this tab)…'
+                : opened.mode === 'embedded'
+                  ? 'Opening Sky States Classroom…'
+                  : `Opening ${livePlatformLabel({ conferenceProvider: platform })}…`
       );
     } catch (err) {
       setError(err.message || 'Join failed');
@@ -217,7 +235,11 @@ export default function StudentLiveClassLobby({ compact = false }) {
                   </li>
                 ) : null}
                 {!compact && featuredProvider === 'zoom' ? (
-                  <li>Sky States Classroom (in LMS) — or Zoom Workspace for remote control</li>
+                  <li>
+                    {embeddedZoomEnabled
+                      ? 'Sky States Classroom (in LMS) — or Zoom Workspace for remote control'
+                      : 'Opens Zoom (desktop app or web browser)'}
+                  </li>
                 ) : !compact ? (
                   <li>Join with {livePlatformLabel({ conferenceProvider: featuredProvider })}</li>
                 ) : null}
@@ -258,7 +280,9 @@ export default function StudentLiveClassLobby({ compact = false }) {
               {featuredPhase?.canJoin && !compact && (
                 <p className="live-studio-student__hint">
                   {featuredProvider === 'zoom'
-                    ? 'Default stays in the LMS. Use Open in Zoom app for remote screen control.'
+                    ? embeddedZoomEnabled
+                      ? 'Default stays in the LMS. Use Open in Zoom app for remote screen control.'
+                      : 'Attendance is marked in LMS automatically before Zoom opens.'
                     : 'Joining records your attendance as Present.'}
                 </p>
               )}
